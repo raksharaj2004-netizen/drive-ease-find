@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Smart Parking — Reserve Nearby Parking in India</title>
+<meta name="description" content="Find verified private parking spaces across India, reserve in advance, and earn from unused slots. Prices in INR." />
+<link rel="stylesheet" href="/assets/styles.css" />
+</head>
+<body>
+<header class="nav">
+  <a href="/" class="brand"><span class="logo">P</span> Smart Parking</a>
+  <nav>
+    <a href="/search.html">Search</a>
+    <a href="/dashboard.html">Driver</a>
+    <a href="/owner.html">Owner</a>
+    <a href="/admin.html">Admin</a>
+    <a href="/auth.html" class="btn btn-primary">Sign in</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="hero-text">
+      <span class="pill">Verified parking · Pan-India</span>
+      <h1>Reserve parking before the drive starts.</h1>
+      <p>Drivers book verified private spaces, owners rent unused slots, admins keep the network trusted. Pricing in ₹ INR.</p>
+      <div class="cta-row">
+        <a href="/search.html" class="btn btn-primary btn-lg">Find parking →</a>
+        <a href="/owner.html" class="btn btn-outline btn-lg">List your space</a>
+      </div>
+    </div>
+    <div class="hero-map">
+      <div class="marker" style="left:18%;top:30%"><strong>Connaught Place</strong><span>12 slots · ₹60/hr</span></div>
+      <div class="marker" style="left:42%;top:55%"><strong>Bandra Station</strong><span>8 slots · ₹50/hr</span></div>
+      <div class="marker" style="left:66%;top:32%"><strong>MG Road</strong><span>15 slots · ₹40/hr</span></div>
+    </div>
+  </section>
+
+  <section class="features">
+    <article><h3>🗺️ Map discovery</h3><p>Filter by city, time, vehicle type, price, and live availability across Indian metros.</p></article>
+    <article><h3>📅 Advance booking</h3><p>Reserve hourly or daily slots — pending, confirmed, completed, cancelled states.</p></article>
+    <article><h3>💰 Owner earnings</h3><p>List spaces, set ₹ pricing, choose approval mode, monitor bookings & payouts.</p></article>
+  </section>
+
+  <section class="cities">
+    <h2>Popular cities</h2>
+    <div class="city-grid">
+      <a href="/search.html?city=Delhi" class="city">Delhi <span>248 slots</span></a>
+      <a href="/search.html?city=Mumbai" class="city">Mumbai <span>312 slots</span></a>
+      <a href="/search.html?city=Bengaluru" class="city">Bengaluru <span>196 slots</span></a>
+      <a href="/search.html?city=Hyderabad" class="city">Hyderabad <span>142 slots</span></a>
+      <a href="/search.html?city=Chennai" class="city">Chennai <span>118 slots</span></a>
+      <a href="/search.html?city=Pune" class="city">Pune <span>167 slots</span></a>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>© 2026 Smart Parking India · Built with HTML, CSS & JavaScript</p>
+</footer>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="/assets/data.js"></script>
+<script>
+  window.updateNavAuth();
+</script>
+</body>
+</html>

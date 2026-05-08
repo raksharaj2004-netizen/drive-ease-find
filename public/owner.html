@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Owner Dashboard — Smart Parking India</title>
+<link rel="stylesheet" href="/assets/styles.css" />
+</head>
+<body>
+<header class="nav">
+  <a href="/home.html" class="brand"><span class="logo">P</span> Smart Parking</a>
+  <nav>
+    <a href="/search.html">Search</a>
+    <a href="/dashboard.html">Driver</a>
+    <a href="/owner.html">Owner</a>
+    <a href="/admin.html">Admin</a>
+    <a href="/auth.html" class="btn btn-primary">Sign in</a>
+  </nav>
+</header>
+
+<main>
+  <h1 style="font-size:1.8rem">Owner dashboard</h1>
+  <p class="muted">Manage your listings and earnings in ₹ INR.</p>
+
+  <div class="stats">
+    <div class="stat"><div class="label">Active listings</div><div class="value" id="o-listings">—</div></div>
+    <div class="stat"><div class="label">Total slots</div><div class="value" id="o-slots">—</div></div>
+    <div class="stat"><div class="label">Monthly earnings</div><div class="value" id="o-earn">—</div></div>
+    <div class="stat"><div class="label">Bookings received</div><div class="value" id="o-book">—</div></div>
+  </div>
+
+  <div class="tabs">
+    <button class="active" data-tab="list">My listings</button>
+    <button data-tab="add">+ Add new slot</button>
+    <button data-tab="bookings">Incoming bookings</button>
+  </div>
+
+  <div id="tab-list" class="card">
+    <table class="table"><thead><tr><th>Title</th><th>City</th><th>Price/hr</th><th>Slots</th><th>Status</th><th>Action</th></tr></thead>
+    <tbody id="my-list"></tbody></table>
+  </div>
+
+  <div id="tab-add" class="card" style="display:none">
+    <h3>List a new parking slot</h3>
+    <form id="add-form">
+      <div class="field"><label>Title / Location name</label><input required name="title" placeholder="e.g. My Garage Near Metro" /></div>
+      <div class="row">
+        <div class="field"><label>City</label>
+          <select name="city" required><option>Delhi</option><option>Mumbai</option><option>Bengaluru</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select>
+        </div>
+        <div class="field"><label>Vehicle type</label>
+          <select name="type"><option value="four_wheeler">4-wheeler</option><option value="two_wheeler">2-wheeler</option></select>
+        </div>
+      </div>
+      <div class="field"><label>Full address</label><input required name="address" placeholder="Street, area, landmark" /></div>
+      <div class="row">
+        <div class="field"><label>Latitude</label><input required type="number" step="any" name="lat" placeholder="e.g. 28.6328" /></div>
+        <div class="field"><label>Longitude</label><input required type="number" step="any" name="lng" placeholder="e.g. 77.2197" /></div>
+      </div>
+      <div class="row">
+        <div class="field"><label>Price (₹/hour)</label><input required type="number" min="5" name="price" placeholder="50" /></div>
+        <div class="field"><label>Total slots</label><input required type="number" min="1" name="total" placeholder="5" /></div>
+      </div>
+      <div class="field"><label>Description</label><textarea name="desc" rows="3" placeholder="Covered, CCTV, 24x7 security..."></textarea></div>
+      <div class="field"><label>Auto-approve bookings?</label>
+        <select name="auto_approve"><option value="false">No — I'll approve manually</option><option value="true">Yes — auto-approve</option></select>
+      </div>
+      <button class="btn btn-primary btn-lg" type="submit">Submit for verification</button>
+    </form>
+  </div>
+
+  <div id="tab-bookings" class="card" style="display:none">
+    <h3>Incoming bookings</h3>
+    <table class="table"><thead><tr><th>Slot</th><th>Driver</th><th>Date</th><th>Hours</th><th>Total</th><th>Status</th><th>Action</th></tr></thead>
+    <tbody id="incoming-body"></tbody></table>
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="/assets/data.js"></script>
+<script>
+let currentUser = null;
+let mySlots = [];
+
+function badge(v) {
+  return v ? '<span class="badge badge-ok">Verified</span>' : '<span class="badge badge-warn">Pending</span>';
+}
+function statusBadge(s) {
+  const cls = { confirmed:'badge-ok', pending:'badge-warn', completed:'badge-info', cancelled:'badge-bad', rejected:'badge-bad' }[s] || 'badge-warn';
+  return `<span class="badge ${cls}">${s}</span>`;
+}
+
+async function loadMySlots() {
+  if (!currentUser) { mySlots = window.MOCK_SLOTS.filter(s => s.owner_id === 'mock'); return; }
+  const { data } = await window.sb.from('parking_slots').select('*').eq('owner_id', currentUser.id);
+  mySlots = data || [];
+}
+
+async function renderList() {
+  const tbody = document.getElementById('my-list');
+  tbody.innerHTML = '';
+  let earn = 0, slots = 0;
+  if (!mySlots.length) {
+    tbody.innerHTML = '<tr><td colspan="6" class="muted center">No listings yet. Click "+ Add new slot" to get started.</td></tr>';
+  }
+  mySlots.forEach(s => {
+    const rate = s.hourly_rate || s.price || 0;
+    earn += rate * (s.slot_count || 0) * 0.3;
+    slots += s.slot_count || 0;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td><b>${s.location_name || s.title}</b></td><td>${s.city}</td><td>${formatINR(rate)}</td>
+      <td>${s.slot_count}</td><td>${badge(s.is_verified)}</td>
+      <td><button class="btn btn-danger" data-id="${s.id}">Delete</button></td>`;
+    tbody.appendChild(tr);
+  });
+  document.getElementById('o-listings').textContent = mySlots.length;
+  document.getElementById('o-slots').textContent = slots;
+  document.getElementById('o-earn').textContent = formatINR(Math.round(earn));
+
+  tbody.querySelectorAll('.btn-danger[data-id]').forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.dataset.id;
+      if (currentUser && !id.startsWith('p')) {
+        const { error } = await window.sb.from('parking_slots').delete().eq('id', id);
+        if (error) { toast(error.message, 'error'); return; }
+      } else {
+        mySlots = mySlots.filter(s => s.id !== id);
+      }
+      toast('Listing removed');
+      await loadMySlots();
+      renderList();
+    };
+  });
+}
+
+async function renderIncoming() {
+  const tbody = document.getElementById('incoming-body');
+  tbody.innerHTML = '<tr><td colspan="7" class="muted center">Loading…</td></tr>';
+  let bookings = [];
+  if (currentUser && mySlots.length) {
+    const ids = mySlots.map(s => s.id);
+    const { data } = await window.sb.from('bookings').select('*').in('slot_id', ids).order('starts_at', { ascending: false });
+    bookings = data || [];
+  }
+  document.getElementById('o-book').textContent = bookings.length;
+  tbody.innerHTML = '';
+  if (!bookings.length) { tbody.innerHTML = '<tr><td colspan="7" class="muted center">No incoming bookings yet.</td></tr>'; return; }
+  bookings.forEach(b => {
+    const slot = mySlots.find(s => s.id === b.slot_id);
+    const hrs = Math.round((new Date(b.ends_at) - new Date(b.starts_at)) / 3600000);
+    const d = new Date(b.starts_at);
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${slot?.location_name || b.slot_id}</td>
+      <td><span class="muted" style="font-size:.8rem">${b.user_id.slice(0,8)}…</span></td>
+      <td>${d.toLocaleDateString('en-IN')}</td><td>${hrs} hr</td>
+      <td>${formatINR(b.total_price)}</td><td>${statusBadge(b.status)}</td>
+      <td>${b.status === 'pending' ? `<button class="btn btn-primary" data-bid="${b.id}" data-action="confirmed">✓</button> <button class="btn btn-danger" data-bid="${b.id}" data-action="rejected">✗</button>` : '—'}</td>`;
+    tbody.appendChild(tr);
+  });
+  tbody.querySelectorAll('[data-bid]').forEach(btn => {
+    btn.onclick = async () => {
+      const { error } = await window.sb.from('bookings').update({ status: btn.dataset.action, updated_at: new Date().toISOString() }).eq('id', btn.dataset.bid);
+      if (error) { toast(error.message, 'error'); return; }
+      toast('Booking ' + btn.dataset.action);
+      renderIncoming();
+    };
+  });
+}
+
+document.querySelectorAll('.tabs button').forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll('.tabs button').forEach(x => x.classList.remove('active'));
+    b.classList.add('active');
+    ['list','add','bookings'].forEach(t => document.getElementById('tab-' + t).style.display = b.dataset.tab === t ? 'block' : 'none');
+    if (b.dataset.tab === 'bookings') renderIncoming();
+  };
+});
+
+document.getElementById('add-form').onsubmit = async e => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const btn = e.target.querySelector('button[type=submit]');
+  btn.disabled = true; btn.textContent = 'Submitting…';
+
+  const payload = {
+    location_name: f.get('title'), address: f.get('address'), city: f.get('city'),
+    latitude: parseFloat(f.get('lat')), longitude: parseFloat(f.get('lng')),
+    hourly_rate: parseFloat(f.get('price')), slot_count: parseInt(f.get('total')),
+    vehicle_types: [f.get('type')], is_verified: false,
+    auto_approve: f.get('auto_approve') === 'true',
+    description: f.get('desc') || null,
+    amenities: [], availability_schedule: {}, pricing_rules: {},
+    updated_at: new Date().toISOString()
+  };
+
+  if (currentUser) {
+    payload.owner_id = currentUser.id;
+    const { error } = await window.sb.from('parking_slots').insert(payload);
+    if (error) { toast(error.message, 'error'); btn.disabled = false; btn.textContent = 'Submit for verification'; return; }
+  } else {
+    payload.id = 'new_' + Date.now(); payload.owner_id = 'mock';
+    mySlots.push(payload);
+  }
+
+  toast('Slot submitted for admin verification', 'success');
+  e.target.reset();
+  btn.disabled = false; btn.textContent = 'Submit for verification';
+  await loadMySlots();
+  renderList();
+  document.querySelector('.tabs button[data-tab="list"]').click();
+};
+
+async function init() {
+  await window.updateNavAuth();
+  currentUser = await window.getCurrentUser();
+  await loadMySlots();
+  renderList();
+  if (currentUser) document.getElementById('o-book').textContent = '…';
+  else document.getElementById('o-book').textContent = '—';
+}
+
+init();
+</script>
+</body>
+</html>

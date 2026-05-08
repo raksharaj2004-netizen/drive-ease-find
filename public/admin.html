@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Admin Console — Smart Parking India</title>
+<link rel="stylesheet" href="/assets/styles.css" />
+</head>
+<body>
+<header class="nav">
+  <a href="/home.html" class="brand"><span class="logo">P</span> Smart Parking</a>
+  <nav>
+    <a href="/search.html">Search</a>
+    <a href="/dashboard.html">Driver</a>
+    <a href="/owner.html">Owner</a>
+    <a href="/admin.html">Admin</a>
+    <a href="/auth.html" class="btn btn-primary">Sign in</a>
+  </nav>
+</header>
+
+<main>
+  <h1 style="font-size:1.8rem">Admin console</h1>
+  <p class="muted">Verify listings, monitor revenue, handle disputes.</p>
+
+  <div class="stats">
+    <div class="stat"><div class="label">Total listings</div><div class="value" id="a-list">—</div></div>
+    <div class="stat"><div class="label">Pending verification</div><div class="value" id="a-pend">—</div></div>
+    <div class="stat"><div class="label">Total bookings</div><div class="value" id="a-book">—</div></div>
+    <div class="stat"><div class="label">Platform revenue (10%)</div><div class="value" id="a-rev">—</div></div>
+  </div>
+
+  <div class="tabs">
+    <button class="active" data-tab="ver">Verification queue</button>
+    <button data-tab="all">All listings</button>
+    <button data-tab="rep">Reports</button>
+    <button data-tab="disputes">Disputes</button>
+  </div>
+
+  <div id="t-ver" class="card">
+    <h3>Pending verification</h3>
+    <table class="table"><thead><tr><th>Title</th><th>Owner</th><th>City</th><th>Price</th><th>Action</th></tr></thead>
+    <tbody id="ver-body"></tbody></table>
+  </div>
+  <div id="t-all" class="card" style="display:none">
+    <h3>All listings</h3>
+    <table class="table"><thead><tr><th>Title</th><th>City</th><th>Price</th><th>Slots</th><th>Status</th><th>Action</th></tr></thead>
+    <tbody id="all-body"></tbody></table>
+  </div>
+  <div id="t-rep" class="card" style="display:none">
+    <h3>Revenue by city</h3>
+    <table class="table"><thead><tr><th>City</th><th>Listings</th><th>Total slots</th><th>Avg ₹/hr</th><th>Bookings</th><th>Revenue (10%)</th></tr></thead>
+    <tbody id="rep-body"></tbody></table>
+  </div>
+  <div id="t-disputes" class="card" style="display:none">
+    <h3>Open disputes</h3>
+    <table class="table"><thead><tr><th>ID</th><th>Reason</th><th>Status</th><th>Action</th></tr></thead>
+    <tbody id="disp-body"></tbody></table>
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="/assets/data.js"></script>
+<script>
+let allSlots = [], allBookings = [], allDisputes = [];
+let isRealAdmin = false;
+
+function badge(v) {
+  return v ? '<span class="badge badge-ok">Verified</span>' : '<span class="badge badge-warn">Pending</span>';
+}
+
+async function loadAll() {
+  if (isRealAdmin) {
+    const [sRes, bRes, dRes] = await Promise.all([
+      window.sb.from('parking_slots').select('*').order('created_at', { ascending: false }),
+      window.sb.from('bookings').select('*'),
+      window.sb.from('disputes').select('*')
+    ]);
+    allSlots = sRes.data || [];
+    allBookings = bRes.data || [];
+    allDisputes = dRes.data || [];
+  } else {
+    allSlots = window.MOCK_SLOTS;
+    allBookings = window.LOCAL_BOOKINGS;
+    allDisputes = [];
+  }
+}
+
+async function renderAll() {
+  await loadAll();
+
+  const pending = allSlots.filter(s => !s.is_verified);
+  const rev = allBookings.filter(b => b.status !== 'cancelled' && b.status !== 'rejected')
+    .reduce((a, b) => a + (b.total_price || 0), 0) * 0.1;
+
+  document.getElementById('a-list').textContent = allSlots.length;
+  document.getElementById('a-pend').textContent = pending.length;
+  document.getElementById('a-book').textContent = allBookings.length;
+  document.getElementById('a-rev').textContent = formatINR(Math.round(rev));
+
+  // Verification queue
+  const vBody = document.getElementById('ver-body');
+  vBody.innerHTML = pending.length ? '' : '<tr><td colspan="5" class="muted center">No pending listings</td></tr>';
+  pending.forEach(s => {
+    const rate = s.hourly_rate || s.price || 0;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td><b>${s.location_name || s.title}</b></td><td><span class="muted" style="font-size:.8rem">${typeof s.owner_id === 'string' && s.owner_id !== 'mock' ? s.owner_id.slice(0,8) + '…' : 'Demo'}</span></td>
+      <td>${s.city}</td><td>${formatINR(rate)}/hr</td>
+      <td><button class="btn btn-primary" data-id="${s.id}" data-action="approve">Approve</button>
+          <button class="btn btn-danger" data-id="${s.id}" data-action="reject">Reject</button></td>`;
+    vBody.appendChild(tr);
+  });
+  vBody.querySelectorAll('[data-id]').forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.dataset.id;
+      if (btn.dataset.action === 'approve') {
+        if (isRealAdmin) await window.sb.from('parking_slots').update({ is_verified: true, updated_at: new Date().toISOString() }).eq('id', id);
+        else { const s = allSlots.find(x => x.id === id); if (s) s.is_verified = true; }
+        toast('Listing approved', 'success');
+      } else {
+        if (isRealAdmin) await window.sb.from('parking_slots').delete().eq('id', id);
+        else window.MOCK_SLOTS.splice(window.MOCK_SLOTS.findIndex(x => x.id === id), 1);
+        toast('Listing rejected');
+      }
+      renderAll();
+    };
+  });
+
+  // All listings
+  const aBody = document.getElementById('all-body');
+  aBody.innerHTML = '';
+  allSlots.forEach(s => {
+    const rate = s.hourly_rate || s.price || 0;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td><b>${s.location_name || s.title}</b></td><td>${s.city}</td>
+      <td>${formatINR(rate)}/hr</td><td>${s.slot_count}</td><td>${badge(s.is_verified)}</td>
+      <td>${isRealAdmin ? `<button class="btn btn-danger" data-del="${s.id}">Delete</button>` : '—'}</td>`;
+    aBody.appendChild(tr);
+  });
+  aBody.querySelectorAll('[data-del]').forEach(btn => {
+    btn.onclick = async () => {
+      const { error } = await window.sb.from('parking_slots').delete().eq('id', btn.dataset.del);
+      if (error) { toast(error.message, 'error'); return; }
+      toast('Listing deleted');
+      renderAll();
+    };
+  });
+
+  // Reports by city
+  const cities = {};
+  allSlots.forEach(s => {
+    const rate = s.hourly_rate || s.price || 0;
+    if (!cities[s.city]) cities[s.city] = { n: 0, slots: 0, sum: 0, bookings: 0, rev: 0 };
+    cities[s.city].n++; cities[s.city].slots += (s.slot_count || 0); cities[s.city].sum += rate;
+  });
+  allBookings.forEach(b => {
+    if (b.status === 'cancelled' || b.status === 'rejected') return;
+    const slot = allSlots.find(s => s.id === b.slot_id);
+    if (slot) { cities[slot.city].bookings++; cities[slot.city].rev += (b.total_price || 0) * 0.1; }
+  });
+  const rBody = document.getElementById('rep-body');
+  rBody.innerHTML = '';
+  Object.entries(cities).forEach(([city, d]) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td><b>${city}</b></td><td>${d.n}</td><td>${d.slots}</td>
+      <td>${formatINR(Math.round(d.sum / d.n))}</td><td>${d.bookings}</td>
+      <td>${formatINR(Math.round(d.rev))}</td>`;
+    rBody.appendChild(tr);
+  });
+
+  // Disputes
+  const dBody = document.getElementById('disp-body');
+  dBody.innerHTML = '';
+  if (!allDisputes.length) { dBody.innerHTML = '<tr><td colspan="4" class="muted center">No disputes</td></tr>'; }
+  allDisputes.forEach(d => {
+    const statusCls = { open:'badge-warn', under_review:'badge-info', resolved:'badge-ok', closed:'badge-bad' }[d.status] || 'badge-warn';
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${d.id.slice(0,8)}…</td><td>${d.reason}</td>
+      <td><span class="badge ${statusCls}">${d.status}</span></td>
+      <td>${d.status === 'open' ? `<button class="btn btn-primary" data-did="${d.id}">Review</button>` : '—'}</td>`;
+    dBody.appendChild(tr);
+  });
+  dBody.querySelectorAll('[data-did]').forEach(btn => {
+    btn.onclick = async () => {
+      await window.sb.from('disputes').update({ status: 'under_review', updated_at: new Date().toISOString() }).eq('id', btn.dataset.did);
+      toast('Dispute marked as under review');
+      renderAll();
+    };
+  });
+}
+
+document.querySelectorAll('.tabs button').forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll('.tabs button').forEach(x => x.classList.remove('active'));
+    b.classList.add('active');
+    ['ver','all','rep','disputes'].forEach(t => document.getElementById('t-' + t).style.display = b.dataset.tab === t ? 'block' : 'none');
+  };
+});
+
+async function init() {
+  await window.updateNavAuth();
+  const user = await window.getCurrentUser();
+  if (user) {
+    const role = await window.getUserRole(user.id);
+    isRealAdmin = role === 'admin';
+    if (!isRealAdmin) toast('Viewing as read-only (not admin). Sign in with an admin account to make changes.');
+  } else {
+    toast('Demo mode — sign in as admin to manage real data.');
+  }
+  await renderAll();
+}
+
+init();
+</script>
+</body>
+</html>

@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Sign in — Smart Parking India</title>
+<link rel="stylesheet" href="/assets/styles.css" />
+</head>
+<body>
+<header class="nav">
+  <a href="/home.html" class="brand"><span class="logo">P</span> Smart Parking</a>
+  <nav>
+    <a href="/search.html">Search</a>
+    <a href="/home.html">Home</a>
+  </nav>
+</header>
+
+<main>
+  <div class="auth-wrap card">
+    <div class="tabs">
+      <button class="active" data-mode="signin">Sign in</button>
+      <button data-mode="signup">Register</button>
+    </div>
+
+    <form id="auth-form" autocomplete="off">
+      <div id="signup-fields" style="display:none">
+        <div class="field"><label>Full name</label><input name="name" placeholder="e.g. Aarav Mehta" /></div>
+        <div class="field"><label>Phone (+91)</label><input name="phone" placeholder="98xxxxxxxx" /></div>
+        <div class="row">
+          <div class="field"><label>Role</label>
+            <select name="role"><option value="driver">Driver</option><option value="owner">Owner</option></select>
+          </div>
+          <div class="field"><label>Vehicle</label>
+            <select name="vehicle"><option value="four_wheeler">4-wheeler</option><option value="two_wheeler">2-wheeler</option></select>
+          </div>
+        </div>
+      </div>
+      <div class="field"><label>Email</label><input type="email" required name="email" placeholder="you@example.com" /></div>
+      <div class="field"><label>Password</label><input type="password" required minlength="8" name="password" placeholder="At least 8 chars" /></div>
+      <button class="btn btn-primary btn-lg" style="width:100%" type="submit" id="submit-btn">Sign in</button>
+      <hr class="sep" />
+      <button type="button" id="google-btn" class="btn btn-outline" style="width:100%">Continue with Google</button>
+      <p class="muted center mt-2"><a href="/search.html" style="color:var(--primary)">Browse spaces without an account →</a></p>
+    </form>
+    <p id="auth-msg" style="text-align:center;margin-top:.75rem;font-size:.9rem;color:#ef4444;display:none"></p>
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="/assets/data.js"></script>
+<script>
+let mode = 'signin';
+
+// Redirect if already logged in
+(async () => {
+  const user = await window.getCurrentUser();
+  if (user) location.href = '/dashboard.html';
+})();
+
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.remove('active'));
+  b.classList.add('active'); mode = b.dataset.mode;
+  document.getElementById('signup-fields').style.display = mode === 'signup' ? 'block' : 'none';
+  document.getElementById('submit-btn').textContent = mode === 'signup' ? 'Create account' : 'Sign in';
+});
+
+function showMsg(msg) {
+  const el = document.getElementById('auth-msg');
+  el.textContent = msg; el.style.display = 'block';
+}
+
+document.getElementById('auth-form').onsubmit = async e => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const email = f.get('email'), password = f.get('password');
+  const btn = document.getElementById('submit-btn');
+  btn.disabled = true; btn.textContent = 'Please wait…';
+
+  if (mode === 'signin') {
+    const { data, error } = await window.sb.auth.signInWithPassword({ email, password });
+    if (error) { showMsg(error.message); btn.disabled = false; btn.textContent = 'Sign in'; return; }
+    const role = await window.getUserRole(data.user.id);
+    location.href = role === 'admin' ? '/admin.html' : role === 'owner' ? '/owner.html' : '/dashboard.html';
+  } else {
+    const { data, error } = await window.sb.auth.signUp({ email, password });
+    if (error) { showMsg(error.message); btn.disabled = false; btn.textContent = 'Create account'; return; }
+    const uid = data.user?.id;
+    if (uid) {
+      // Create profile
+      await window.sb.from('profiles').upsert({ user_id: uid, full_name: f.get('name') || email.split('@')[0], phone: f.get('phone') || null, default_vehicle_type: f.get('vehicle') || 'four_wheeler', owner_verification_status: 'not_applied', updated_at: new Date().toISOString() });
+      // Assign role
+      await window.sb.from('user_roles').upsert({ user_id: uid, role: f.get('role') || 'driver' });
+    }
+    toast('Account created! Check your email to confirm, then sign in.', 'success');
+    btn.disabled = false; btn.textContent = 'Create account';
+  }
+};
+
+document.getElementById('google-btn').onclick = async () => {
+  const { error } = await window.sb.auth.signInWithOAuth({
+    provider: 'google',
+    options: { redirectTo: window.location.origin + '/dashboard.html' }
+  });
+  if (error) toast(error.message, 'error');
+};
+</script>
+</body>
+</html>

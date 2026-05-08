@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Search Parking — Smart Parking India</title>
+<link rel="stylesheet" href="/assets/styles.css" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+</head>
+<body>
+<header class="nav">
+  <a href="/home.html" class="brand"><span class="logo">P</span> Smart Parking</a>
+  <nav>
+    <a href="/search.html">Search</a>
+    <a href="/dashboard.html">Driver</a>
+    <a href="/owner.html">Owner</a>
+    <a href="/admin.html">Admin</a>
+    <a href="/auth.html" class="btn btn-primary">Sign in</a>
+  </nav>
+</header>
+
+<main>
+  <h1 style="font-size:1.8rem">Find parking near you</h1>
+  <p class="muted">Verified slots across Indian cities. Prices in ₹ INR per hour.</p>
+
+  <div class="card" style="margin-top:1rem">
+    <div class="row" style="grid-template-columns:1fr 1fr 1fr 1fr">
+      <div class="field"><label>City</label>
+        <select id="f-city"><option value="">All cities</option><option>Delhi</option><option>Mumbai</option><option>Bengaluru</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select>
+      </div>
+      <div class="field"><label>Vehicle</label>
+        <select id="f-type"><option value="">Any</option><option value="four_wheeler">4-wheeler</option><option value="two_wheeler">2-wheeler</option></select>
+      </div>
+      <div class="field"><label>Max ₹/hr</label>
+        <input id="f-price" type="number" min="0" placeholder="e.g. 60" />
+      </div>
+      <div class="field"><label>&nbsp;</label>
+        <button class="btn btn-primary" id="f-apply">Apply filters</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="search-layout">
+    <div class="slot-list" id="slot-list"><p class="muted">Loading slots…</p></div>
+    <div id="leaflet-map"></div>
+  </div>
+</main>
+
+<!-- Booking modal template (injected via openModal) -->
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="/assets/data.js"></script>
+<script>
+// Pre-fill city from URL param
+const params = new URLSearchParams(location.search);
+if (params.get('city')) document.getElementById('f-city').value = params.get('city');
+
+// Init map
+const map = L.map('leaflet-map').setView([22.5, 79], 5);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap', maxZoom: 19 }).addTo(map);
+
+let markers = [];
+let allSlots = [];
+
+function badgeHtml(s) {
+  return s.is_verified
+    ? '<span class="badge badge-ok">Verified</span>'
+    : '<span class="badge badge-warn">Pending</span>';
+}
+
+function render(slots) {
+  markers.forEach(m => map.removeLayer(m)); markers = [];
+  const listEl = document.getElementById('slot-list');
+  listEl.innerHTML = '';
+  if (!slots.length) { listEl.innerHTML = '<p class="muted">No slots match your filters.</p>'; return; }
+  const bounds = [];
+  slots.forEach(s => {
+    const rate = s.hourly_rate || s.price || 0;
+    const avail = s._available !== undefined ? s._available : s.slot_count;
+    const rating = s._rating !== undefined ? s._rating : (s.avg_rating || '—');
+    const m = L.marker([s.latitude, s.longitude]).addTo(map)
+      .bindPopup(`<b>${s.location_name}</b><br>${s.address}<br><b>${formatINR(rate)}/hr</b> · ${avail} free`);
+    markers.push(m); bounds.push([s.latitude, s.longitude]);
+
+    const div = document.createElement('div');
+    div.className = 'slot';
+    div.innerHTML = `
+      <h4>${s.location_name} ${badgeHtml(s)}</h4>
+      <div class="muted" style="font-size:.85rem">${s.address}</div>
+      <div class="meta" style="margin-top:.5rem">
+        <span>${avail}/${s.slot_count} free · ★ ${rating}</span>
+        <span class="price">${formatINR(rate)}/hr</span>
+      </div>
+      <button class="btn btn-primary" style="margin-top:.6rem;width:100%" data-id="${s.id}">Book now</button>`;
+    div.querySelector('button').onclick = e => { e.stopPropagation(); openBookingModal(s); };
+    div.onclick = () => { map.setView([s.latitude, s.longitude], 15); m.openPopup(); document.querySelectorAll('.slot').forEach(x => x.classList.remove('active')); div.classList.add('active'); };
+    listEl.appendChild(div);
+  });
+  if (bounds.length) map.fitBounds(bounds, { padding: [40, 40] });
+}
+
+async function loadAndRender() {
+  const city = document.getElementById('f-city').value;
+  const type = document.getElementById('f-type').value;
+  const maxP = parseFloat(document.getElementById('f-price').value);
+  document.getElementById('slot-list').innerHTML = '<p class="muted">Loading…</p>';
+  allSlots = await window.loadSlots({ city: city || null });
+  let filtered = allSlots.filter(s => {
+    const rate = s.hourly_rate || s.price || 0;
+    const types = s.vehicle_types || [];
+    return (!type || types.includes(type)) && (isNaN(maxP) || rate <= maxP);
+  });
+  render(filtered);
+}
+
+function openBookingModal(slot) {
+  const rate = slot.hourly_rate || slot.price || 0;
+  const today = new Date().toISOString().split('T')[0];
+  window.openModal(`
+    <h3 style="margin-bottom:1rem">Book: ${slot.location_name}</h3>
+    <p class="muted" style="margin-bottom:1rem">${slot.address} · ${formatINR(rate)}/hr</p>
+    <form id="book-form">
+      <div class="row">
+        <div class="field"><label>Date</label><input type="date" name="date" required min="${today}" value="${today}" /></div>
+        <div class="field"><label>Start time</label><input type="time" name="time" required value="09:00" /></div>
+      </div>
+      <div class="row">
+        <div class="field"><label>Duration (hours)</label><input type="number" name="hours" required min="1" max="24" value="2" /></div>
+        <div class="field"><label>Vehicle type</label>
+          <select name="vehicle_type"><option value="four_wheeler">4-wheeler</option><option value="two_wheeler">2-wheeler</option></select>
+        </div>
+      </div>
+      <div class="field"><label>Vehicle plate</label><input type="text" name="plate" placeholder="e.g. DL01AB1234" required /></div>
+      <div id="book-total" style="font-size:1.1rem;font-weight:600;margin:.75rem 0;color:var(--primary)">Total: ${formatINR(rate * 2)}</div>
+      <div style="display:flex;gap:.75rem">
+        <button type="submit" class="btn btn-primary" style="flex:1">Confirm Booking</button>
+        <button type="button" class="btn btn-outline" onclick="window.closeModal()">Cancel</button>
+      </div>
+    </form>`);
+
+  const form = document.getElementById('book-form');
+  const updateTotal = () => {
+    const h = parseFloat(form.hours.value) || 0;
+    document.getElementById('book-total').textContent = 'Total: ' + formatINR(rate * h);
+  };
+  form.hours.oninput = updateTotal;
+
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const hours = parseInt(fd.get('hours'));
+    const dateStr = fd.get('date');
+    const timeStr = fd.get('time');
+    const starts = new Date(`${dateStr}T${timeStr}:00`);
+    const ends = new Date(starts.getTime() + hours * 3600000);
+    const totalPrice = rate * hours;
+    const user = await window.getCurrentUser();
+
+    if (!user) {
+      // Save intent and redirect to auth
+      sessionStorage.setItem('bookingIntent', JSON.stringify({ slotId: slot.id }));
+      toast('Please sign in to confirm your booking', 'error');
+      setTimeout(() => location.href = '/auth.html', 1200);
+      return;
+    }
+
+    if (slot.owner_id === 'mock') {
+      // Demo booking for mock slots
+      window.LOCAL_BOOKINGS.unshift({ id: 'b' + Date.now(), slot_id: slot.id, user_id: user.id, starts_at: starts.toISOString(), ends_at: ends.toISOString(), total_price: totalPrice, status: 'confirmed', vehicle_type: fd.get('vehicle_type'), vehicle_plate: fd.get('plate'), pricing_unit: 'hourly' });
+      toast('Booking confirmed! (Demo slot)', 'success');
+      window.closeModal();
+      return;
+    }
+
+    const { error } = await window.sb.from('bookings').insert({
+      slot_id: slot.id, user_id: user.id, owner_id: slot.owner_id,
+      starts_at: starts.toISOString(), ends_at: ends.toISOString(),
+      pricing_unit: 'hourly', total_price: totalPrice,
+      vehicle_type: fd.get('vehicle_type'), vehicle_plate: fd.get('plate'),
+      status: slot.auto_approve ? 'confirmed' : 'pending',
+      payment_status: 'pending', updated_at: new Date().toISOString()
+    });
+    if (error) { toast(error.message, 'error'); return; }
+    toast('Booking ' + (slot.auto_approve ? 'confirmed' : 'pending approval') + '!', 'success');
+    window.closeModal();
+  };
+}
+
+document.getElementById('f-apply').onclick = loadAndRender;
+window.updateNavAuth();
+loadAndRender();
+</script>
+</body>
+</html>

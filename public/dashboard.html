@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Driver Dashboard — Smart Parking India</title>
+<link rel="stylesheet" href="/assets/styles.css" />
+</head>
+<body>
+<header class="nav">
+  <a href="/home.html" class="brand"><span class="logo">P</span> Smart Parking</a>
+  <nav>
+    <a href="/search.html">Search</a>
+    <a href="/dashboard.html">Driver</a>
+    <a href="/owner.html">Owner</a>
+    <a href="/admin.html">Admin</a>
+    <a href="/auth.html" class="btn btn-primary">Sign in</a>
+  </nav>
+</header>
+
+<main>
+  <h1 style="font-size:1.8rem">Driver dashboard</h1>
+  <p class="muted" id="welcome-msg">Welcome back. Manage your bookings below.</p>
+
+  <div class="stats">
+    <div class="stat"><div class="label">Total bookings</div><div class="value" id="s-total">—</div></div>
+    <div class="stat"><div class="label">Upcoming</div><div class="value" id="s-up">—</div></div>
+    <div class="stat"><div class="label">Spent (₹)</div><div class="value" id="s-spent">—</div></div>
+    <div class="stat"><div class="label">Hours saved</div><div class="value" id="s-saved">—</div></div>
+  </div>
+
+  <div class="card">
+    <h3>My bookings</h3>
+    <table class="table" id="bookings-table">
+      <thead><tr><th>Slot</th><th>Date</th><th>Hours</th><th>Total</th><th>Status</th><th>Action</th></tr></thead>
+      <tbody id="book-body"></tbody>
+    </table>
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="/assets/data.js"></script>
+<script>
+function badge(s) {
+  const cls = { confirmed:'badge-ok', pending:'badge-warn', completed:'badge-info', cancelled:'badge-bad', rejected:'badge-bad' }[s] || 'badge-warn';
+  return `<span class="badge ${cls}">${s}</span>`;
+}
+
+function msToHours(b) {
+  return Math.round((new Date(b.ends_at) - new Date(b.starts_at)) / 3600000);
+}
+
+function slotName(b, slots) {
+  const s = (slots || window.MOCK_SLOTS).find(x => x.id === b.slot_id);
+  return s ? (s.location_name || s.title || 'Unknown') : b.slot_id;
+}
+
+function slotCity(b, slots) {
+  const s = (slots || window.MOCK_SLOTS).find(x => x.id === b.slot_id);
+  return s ? s.city : '';
+}
+
+async function render(bookings, slots) {
+  const tbody = document.getElementById('book-body');
+  tbody.innerHTML = '';
+  let total = 0, up = 0, spent = 0, saved = 0;
+  if (!bookings.length) {
+    tbody.innerHTML = '<tr><td colspan="6" class="muted center">No bookings yet. <a href="/search.html">Find a slot →</a></td></tr>';
+  }
+  bookings.forEach(b => {
+    const hrs = msToHours(b);
+    total++;
+    if (b.status === 'confirmed' || b.status === 'pending') up++;
+    if (b.status !== 'cancelled' && b.status !== 'rejected') { spent += b.total_price; saved += hrs; }
+    const tr = document.createElement('tr');
+    const d = new Date(b.starts_at);
+    const dateStr = d.toLocaleDateString('en-IN', { day:'2-digit', month:'short', year:'numeric' });
+    const timeStr = d.toLocaleTimeString('en-IN', { hour:'2-digit', minute:'2-digit' });
+    const canCancel = b.status === 'pending' || b.status === 'confirmed';
+    tr.innerHTML = `<td><b>${slotName(b, slots)}</b><br><span class="muted" style="font-size:.8rem">${slotCity(b, slots)}</span></td>
+      <td>${dateStr} ${timeStr}</td><td>${hrs} hr</td><td>${formatINR(b.total_price)}</td><td>${badge(b.status)}</td>
+      <td>${canCancel ? `<button class="btn btn-danger" data-id="${b.id}">Cancel</button>` : '—'}</td>`;
+    tbody.appendChild(tr);
+  });
+  document.getElementById('s-total').textContent = total;
+  document.getElementById('s-up').textContent = up;
+  document.getElementById('s-spent').textContent = formatINR(spent);
+  document.getElementById('s-saved').textContent = saved;
+
+  // Cancel button handlers
+  tbody.querySelectorAll('.btn-danger[data-id]').forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.dataset.id;
+      const b = bookings.find(x => x.id === id);
+      if (b && b.user_id !== 'demo') {
+        const { error } = await window.sb.from('bookings').update({ status:'cancelled', updated_at: new Date().toISOString() }).eq('id', id);
+        if (error) { toast(error.message, 'error'); return; }
+      } else {
+        const local = window.LOCAL_BOOKINGS.find(x => x.id === id);
+        if (local) local.status = 'cancelled';
+      }
+      toast('Booking cancelled');
+      init();
+    };
+  });
+}
+
+async function init() {
+  await window.updateNavAuth();
+  const user = await window.getCurrentUser();
+
+  let bookings, slots;
+
+  if (user) {
+    const profile = await window.getUserProfile(user.id);
+    const name = profile?.full_name || user.email?.split('@')[0] || 'User';
+    document.getElementById('welcome-msg').textContent = `Welcome back, ${name}. Manage your bookings below.`;
+
+    const { data, error } = await window.sb.from('bookings').select('*').eq('user_id', user.id).order('starts_at', { ascending: false });
+    if (error || !data) {
+      bookings = window.LOCAL_BOOKINGS;
+    } else if (data.length === 0) {
+      bookings = [];
+    } else {
+      bookings = data;
+    }
+    slots = await window.loadSlots({ verified: false });
+  } else {
+    // Show demo data for unauthenticated users
+    document.getElementById('welcome-msg').textContent = 'Demo view — sign in to see real bookings.';
+    bookings = window.LOCAL_BOOKINGS;
+    slots = window.MOCK_SLOTS;
+  }
+
+  await render(bookings, slots);
+}
+
+init();
+</script>
+</body>
+</html>
